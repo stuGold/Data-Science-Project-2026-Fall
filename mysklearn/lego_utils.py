@@ -33,7 +33,7 @@ def load_lego_sets(location):
     rows = []
     for fname in sorted(glob.glob(os.path.join(location, "*.csv"))):
         with open(fname, "r", encoding="utf-8") as f:
-            reader = list(csv.DictReader(f))
+            rows += list(csv.DictReader(f))
     header = ["era", "theme_group", "pieces", "minifigs", "min_age", "packaging"]
     X = []
     y = []
