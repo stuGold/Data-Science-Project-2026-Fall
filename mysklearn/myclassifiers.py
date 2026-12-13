@@ -1,4 +1,6 @@
 from mysklearn import myutils
+from mysklearn import myevaluation
+import numpy as np
 import math
 
 
@@ -17,9 +19,16 @@ class MyDecisionTreeClassifier:
             https://scikit-learn.org/stable/modules/generated/sklearn.tree.DecisionTreeClassifier.html
         Terminology: instance = sample = row and attribute = feature = column
     """
-    def __init__(self):
+    def __init__(self, max_features=None, random_state=None):
         """Initializer for MyDecisionTreeClassifier.
+
+        Args:
+            max_features(int or None): F, the number of randomly chosen attributes considered
+                at each split (None = consider all attributes, i.e. a normal decision tree)
+            random_state(int or None): seed for choosing the random attribute subsets
         """
+        self.max_features = max_features
+        self.rng = np.random.default_rng(random_state)
         self.X_train = None
         self.y_train = None
         self.tree = None
@@ -185,7 +194,10 @@ class MyDecisionTreeClassifier:
 
         Returns: list - a nested list
         """
-        split_attr = self._select_attribute(instances, attributes, header, domains)
+        candidates = attributes
+        if self.max_features is not None:
+            candidates = myutils.compute_random_subset(attributes, self.max_features, self.rng)
+        split_attr = self._select_attribute(instances, candidates, header, domains)
         available_attributes = [attr for attr in attributes if attr != split_attr]
         tree = ["Attribute", split_attr]
         partitions = self._partition_instances(instances, split_attr, header, domains)
@@ -366,3 +378,67 @@ class MyDummyClassifier:
             y_predicted(list of obj): The predicted target y values (parallel to X_test)
         """
         return [self.most_common_label for _ in X_test]
+
+class MyRandomForestClassifier:
+    """Represents a random forest classifier.
+
+    Attributes:
+        n_trees(int): N, the number of random decision trees to generate
+        m_trees(int): M, the number of most accurate trees kept in the forest
+        f_attributes(int): F, the number of random attributes considered at each split
+        random_state(int or None): seed for reproducible results
+        forest(list of MyDecisionTreeClassifier): the M trees chosen during fit()
+    """
+    def __init__(self, n_trees=20, m_trees=7, f_attributes=2, random_state=None):
+        """Initializer for MyRandomForestClassifier."""
+        self.n_trees = n_trees
+        self.m_trees = m_trees
+        self.f_attributes = f_attributes
+        self.random_state = random_state
+        self.forest = None
+
+    def fit(self, X_train, y_train):
+        """Builds N bootstrapped random decision trees and keeps the M most accurate.
+
+        Args:
+            X_train(list of list of obj): The remainder set instances
+            y_train(list of obj): The remainder set labels (parallel to X_train)
+        """
+        rng = np.random.default_rng(self.random_state)
+        scored_trees = []
+        for _ in range(self.n_trees):
+            seed = int(rng.integers(0, 2**31 - 1))
+            # bootstrap: training sample + validation set
+            X_sample, X_val, y_sample, y_val = myevaluation.bootstrap_sample(
+                X_train, y_train, random_state=seed)
+            tree_clf = MyDecisionTreeClassifier(max_features=self.f_attributes, random_state=seed)
+            tree_clf.fit(X_sample, y_sample)
+            # accuracy on the validation set
+            if len(y_val) > 0:
+                y_pred = tree_clf.predict(X_val)
+                accuracy = sum(p == a for p, a in zip(y_pred, y_val)) / len(y_val)
+            else:
+                accuracy = 0.0
+            scored_trees.append((accuracy, tree_clf))
+        # keep M most accurate trees
+        scored_trees.sort(key=lambda pair: pair[0], reverse=True)
+        self.forest = [tree_clf for _, tree_clf in scored_trees[:self.m_trees]]
+
+    def predict(self, X_test):
+        """Predicts by simple majority vote of the M trees in the forest.
+
+        Args:
+            X_test(list of list of obj): The list of testing samples
+
+        Returns:
+            y_predicted(list of obj): The predicted target y values (parallel to X_test)
+        """
+        all_predictions = [tree_clf.predict(X_test) for tree_clf in self.forest]
+        y_predicted = []
+        for i in range(len(X_test)):
+            votes = [predictions[i] for predictions in all_predictions if predictions[i] is not None]
+            if len(votes) == 0:
+                y_predicted.append(None)
+            else:
+                y_predicted.append(MyDecisionTreeClassifier._majority_vote(votes))
+        return y_predicted

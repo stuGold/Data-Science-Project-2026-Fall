@@ -339,3 +339,31 @@ def accuracy_score(y_true, y_pred, normalize=True):
     if normalize:
         return correct / len(y_true)
     return correct
+
+def stratified_train_test_split(X, y, test_size=0.33, random_state=None):
+    """Splits X and y into train and test sets, keeping each class's proportion
+    (stratified). Used to hold out a test set before fitting a random forest.
+
+    Args:
+        X(list of list of obj): The list of instances (samples)
+        y(list of obj): The target y values (parallel to X)
+        test_size(float): Proportion of each class to put in the test set
+        random_state(int): Seed for reproducible shuffling
+
+    Returns:
+        X_train(list of list of obj): training instances (the "remainder set")
+        X_test(list of list of obj): test instances
+        y_train(list of obj): training labels (parallel to X_train)
+        y_test(list of obj): test labels (parallel to X_test)
+    """
+    rng = np.random.default_rng(random_state)
+    test_indexes = []
+    for label in sorted(set(y), key=str):
+        label_indexes = [i for i, label_i in enumerate(y) if label_i == label]
+        rng.shuffle(label_indexes)
+        test_indexes += label_indexes[:round(len(label_indexes) * test_size)]
+    test_set = set(test_indexes)
+    train_indexes = [i for i in range(len(y)) if i not in test_set]
+    test_indexes = sorted(test_indexes)
+    return ([X[i] for i in train_indexes], [X[i] for i in test_indexes],
+            [y[i] for i in train_indexes], [y[i] for i in test_indexes])
